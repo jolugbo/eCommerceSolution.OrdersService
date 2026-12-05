@@ -1,5 +1,7 @@
-﻿using BusinessLogicLayer.OrdersService.BusinessLogicLayer.DTO;
+﻿using BusinessLogicLayer.DTO;
+using BusinessLogicLayer.OrdersService.BusinessLogicLayer.DTO;
 using DnsClient.Internal;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 using Polly.CircuitBreaker;
 using Polly.Timeout;
@@ -15,36 +17,49 @@ public  class UsersMicroserviceClient
 {
     private readonly HttpClient _httpClient;
     private readonly ILogger<UsersMicroserviceClient> _logger;
-    public UsersMicroserviceClient(HttpClient httpClient, ILogger<UsersMicroserviceClient> logger)
+    private readonly IDistributedCache _distributedCache;
+    public UsersMicroserviceClient(HttpClient httpClient, ILogger<UsersMicroserviceClient> logger, IDistributedCache distributedCache)
     {
         _httpClient = httpClient;
         _logger = logger;
+        _distributedCache = distributedCache;
     }
     public async Task<UserDTO?> GetUserById(Guid userId)
     {
+        if (userId == Guid.Empty)
+        {
+            throw new ArgumentException("User ID cannot be empty.", nameof(userId));
+        }
+
         try
         {
+            string cacheKey = $"user:{userId}";
+            string? cachedUser = await _distributedCache.GetStringAsync(cacheKey);
+            if (cachedUser != null)
+            {
+                return JsonSerializer.Deserialize<UserDTO>(cachedUser, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            }
             HttpResponseMessage response = await _httpClient.GetAsync($"/api/users/{userId}");
 
             if (!response.IsSuccessStatusCode)
             {
-                if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                if (response.StatusCode == HttpStatusCode.BadRequest)
                 {
-                    return null;
+                    throw new HttpRequestException("Bad request", null, HttpStatusCode.BadRequest);
                 }
-                else if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                else if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
                 {
-                    throw new HttpRequestException("Bad request", null, System.Net.HttpStatusCode.BadRequest);
+                    UserDTO? userFromFallBack = JsonSerializer.Deserialize<UserDTO>(
+               await response.Content.ReadAsStringAsync(), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                    if (userFromFallBack == null)
+                    {
+                        throw new NotImplementedException($"Fallback policy was not implemented");
+                    }
+                    return userFromFallBack;
                 }
                 else
                 {
-                    //throw new HttpRequestException($"Http request failed with status code {response.StatusCode}");
-
-                    return new UserDTO(
-                      PersonName: "Temporarily Unavailable",
-                      Email: "Temporarily Unavailable",
-                      Gender: "Temporarily Unavailable",
-                      UserId: Guid.Empty);
+                    return null;
                 }
             }
 
@@ -55,7 +70,11 @@ public  class UsersMicroserviceClient
             {
                 throw new ArgumentException("Invalid User ID");
             }
-
+            var userJson = JsonSerializer.Serialize(user);
+            DistributedCacheEntryOptions options = new DistributedCacheEntryOptions()
+                .SetAbsoluteExpiration(TimeSpan.FromMinutes(5))
+                .SetSlidingExpiration(TimeSpan.FromMinutes(3));
+            await _distributedCache.SetStringAsync(cacheKey, userJson, options);
             return user;
 
         }

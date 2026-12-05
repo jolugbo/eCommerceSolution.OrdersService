@@ -1,7 +1,5 @@
 using BusinessLogicLayer.OrdersService.BusinessLogicLayer.HTTPClients;
 using eCommerce.OrdersService.API.Middleware;
-//using eCommerce.OrdersService.API.APIEndPoints;
-using eCommerce.OrdersService.API.Middleware;
 using eCommerce.OrdersService.BusinessLogicLayer;
 using eCommerce.OrdersService.BusinessLogicLayer.Policies;
 using eCommerce.OrdersService.DataAccessLayer;

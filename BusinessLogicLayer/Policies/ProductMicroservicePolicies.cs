@@ -44,7 +44,7 @@ public class ProductsMicroservicePolicies : IProductsMicroservicePolicies
              UnitPrice:0,
              QuantityInStock:0
              );
-         return new HttpResponseMessage(System.Net.HttpStatusCode.OK) {
+         return new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable) {
              Content= new StringContent(JsonSerializer.Serialize(product), Encoding.UTF8, "application/json")
          };
 

@@ -32,7 +32,7 @@ public  class ProductsMicroserviceClient
 
         try
         {
-            string cacheKey = $"Product_{productID}";
+            string cacheKey = $"product:{productID}";
             string? cachedProduct = await _distributedCache.GetStringAsync(cacheKey);
             if (cachedProduct != null)
             {
@@ -44,19 +44,33 @@ public  class ProductsMicroserviceClient
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException(
-                $"Products service request failed with {(int)response.StatusCode} {response.ReasonPhrase}. " +
-                $"Response body: {responseBody}",
-                null,
-                response.StatusCode);
+                if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+                {
+                    ProductDTO? productFromFallBack = JsonSerializer.Deserialize<ProductDTO>(
+               responseBody,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                    if (productFromFallBack == null)
+                    {
+                        throw new NotImplementedException($"Fallback policy was not implemented");
+                    }
+                    return productFromFallBack;
+                }
+                else if (response.StatusCode == HttpStatusCode.NotFound) { return null; };
         }
             ProductDTO? product = JsonSerializer.Deserialize<ProductDTO>(
                 responseBody,
                 new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            if (product == null)
+            {
+                throw new ArgumentException(
+           $"Products service returned JSON null for product {productID}", nameof(productID));
 
-            return product ?? throw new ArgumentException(
-                $"Products service returned JSON null for product {productID}", nameof(productID));
-        }
+            }
+            var productJson = JsonSerializer.Serialize(product);
+            DistributedCacheEntryOptions options =  new DistributedCacheEntryOptions()
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(300))
+                .SetSlidingExpiration(TimeSpan.FromSeconds(100));
+            await _distributedCache.SetStringAsync(cacheKey, productJson, options);
+            return product;        }
         catch (BulkheadRejectedException exception)
         {
             _logger.LogError(exception, $"Bulkhead rejected the request for product {productID} because the request queue is full");

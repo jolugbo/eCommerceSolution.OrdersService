@@ -1,8 +1,13 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using BusinessLogicLayer.DTO;
+using BusinessLogicLayer.OrdersService.BusinessLogicLayer.DTO;
+using Microsoft.Extensions.Logging;
 using Polly;
 using Polly.CircuitBreaker;
+using Polly.Fallback;
 using Polly.Retry;
 using Polly.Timeout;
+using System.Text;
+using System.Text.Json;
 namespace eCommerce.OrdersService.BusinessLogicLayer.Policies;
 
 public class UsersMicroservicePolicies :  IUsersMicroservicePolicies
